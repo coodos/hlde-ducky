@@ -43,6 +43,11 @@ const PROMOTION_SPEECHES_BY_STAGE_NAME = {
 
 const clamp = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
 
+// Only a clean meal grows the pet: score ÷ 5 XP.
+export function experienceOfMeal(mealKind, score) {
+  return mealKind === "good" ? Math.round(score / 5) : 0;
+}
+
 export function hatchNewEgg(nowMilliseconds, takenNames = []) {
   const freeNames = PET_NAMES.filter((petName) => !takenNames.includes(petName));
   const namePool = freeNames.length ? freeNames : PET_NAMES;
@@ -97,7 +102,7 @@ export function eatVerdict(petState, verdict, nowMilliseconds) {
   const mealKind = score >= GOOD_MEAL_SCORE ? "good" : score >= SLOP_MEAL_SCORE ? "meh" : "slop";
   const { judgeName, firstReason } = worstJudgeOf(verdict);
   const slopCause = SLOP_CAUSES_BY_JUDGE_NAME[judgeName] ?? UNKNOWN_SLOP_CAUSE;
-  const meal = { runId: verdict.runId, score, mealKind, cause: mealKind === "slop" ? slopCause : null, atMilliseconds: nowMilliseconds };
+  const meal = { runId: verdict.runId, score, mealKind, experienceGained: experienceOfMeal(mealKind, score), cause: mealKind === "slop" ? slopCause : null, atMilliseconds: nowMilliseconds };
   // An egg cannot be hurt; only a clean enough meal hatches it.
   if (!pet.hasHatched && score < 0) return { petState: { ...pet, meals: [meal, ...pet.meals].slice(0, MAXIMUM_REMEMBERED_MEALS) }, speech: "The egg wobbles. Slop will not hatch it." };
   let speech;
@@ -106,7 +111,7 @@ export function eatVerdict(petState, verdict, nowMilliseconds) {
     speech = `${pet.petName} hatched! Feed it clean code.`;
   }
   if (mealKind === "good") {
-    pet.experience += Math.round(score / 5);
+    pet.experience += meal.experienceGained;
     pet.health = clamp(pet.health + Math.round(score / 10), 0, MAXIMUM_HEALTH);
     pet.happiness = clamp(pet.happiness + 10, 0, MAXIMUM_HAPPINESS);
     pet.goodMealStreak += 1;
