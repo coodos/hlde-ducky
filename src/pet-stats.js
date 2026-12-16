@@ -1,5 +1,5 @@
 // The pet's stats page, plain DOM so the desktop pane and the phone page share it.
-import { MAXIMUM_HAPPINESS, MAXIMUM_HEALTH, ageInDaysOf, moodOf, nextStageOf, stageOf } from "./pet-life.js";
+import { GOOD_MEAL_SCORE, MAXIMUM_HAPPINESS, MAXIMUM_HEALTH, SLOP_MEAL_SCORE, ageInDaysOf, experienceOfMeal, moodOf, nextStageOf, stageOf } from "./pet-life.js";
 import { drawPet } from "./pet-renderer.js";
 
 const STATS_CSS = `
@@ -17,12 +17,21 @@ const STATS_CSS = `
 .ducky-meals{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
 .ducky-meal{display:flex;gap:8px;color:var(--color-ink-soft,#c4c4cc)}
 .ducky-meal-score{width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.ducky-meal-experience{width:64px;color:var(--color-ink-muted,#8a8a96);font-variant-numeric:tabular-nums}
 .ducky-stats h3{margin:0;font-size:13px;color:var(--color-ink-muted,#8a8a96);font-weight:500}
 `;
 const MOOD_TEXTS = { happy: "Happy", calm: "Calm", sick: "Sick", ghost: "Dead" };
 const MEAL_TEXTS = { good: "Clean meal", meh: "Meh", slop: "Slop" };
 const SPARKLINE_WIDTH = 480;
 const SPARKLINE_HEIGHT = 48;
+// Room above and below the line, so the highest and lowest meals are not cut by the edge.
+const SPARKLINE_PADDING = 4;
+// The narrowest score range the sparkline shows, so near-equal meals do not draw as a jagged line.
+const MINIMUM_SPARKLINE_SCORE_RANGE = 20;
+const SPARKLINE_THRESHOLDS = [
+  { score: GOOD_MEAL_SCORE, label: "clean", colorToken: "--color-go-green,#5fbf7f" },
+  { score: SLOP_MEAL_SCORE, label: "slop", colorToken: "--color-stop-red,#e06c6c" },
+];
 
 function element(tagName, className, textContent) {
   const createdElement = document.createElement(tagName);
@@ -42,27 +51,32 @@ function meter(label, value, maximum, colorToken) {
   return meterRow;
 }
 
-// Meal scores oldest to newest, around a zero line.
+function svgElement(tagName, attributes) {
+  const createdElement = document.createElementNS("http://www.w3.org/2000/svg", tagName);
+  Object.entries(attributes).forEach(([name, value]) => createdElement.setAttribute(name, value));
+  return createdElement;
+}
+
+// Meal scores oldest to newest, scaled to their own range, with the clean and slop thresholds marked where they fall in it.
 function scoreSparkline(meals) {
-  const svgNamespace = "http://www.w3.org/2000/svg";
-  const sparkline = document.createElementNS(svgNamespace, "svg");
-  sparkline.setAttribute("viewBox", `0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`);
-  sparkline.setAttribute("width", "100%");
-  sparkline.setAttribute("role", "img");
-  sparkline.setAttribute("aria-label", "Scores of the latest meals");
   const scores = [...meals].reverse().map((meal) => meal.score);
-  const yOf = (score) => SPARKLINE_HEIGHT / 2 - (score / 100) * (SPARKLINE_HEIGHT / 2 - 2);
-  const zeroLine = document.createElementNS(svgNamespace, "line");
-  Object.entries({ x1: 0, x2: SPARKLINE_WIDTH, y1: yOf(0), y2: yOf(0), stroke: "var(--color-ink-muted,#8a8a96)", "stroke-dasharray": "2 4" }).forEach(([name, value]) => zeroLine.setAttribute(name, value));
-  sparkline.append(zeroLine);
-  if (scores.length > 1) {
-    const scoreLine = document.createElementNS(svgNamespace, "polyline");
-    scoreLine.setAttribute("points", scores.map((score, index) => `${(index / (scores.length - 1)) * SPARKLINE_WIDTH},${yOf(score)}`).join(" "));
-    scoreLine.setAttribute("fill", "none");
-    scoreLine.setAttribute("stroke", "var(--color-focus-blue,#6a9cf0)");
-    scoreLine.setAttribute("stroke-width", "2");
-    sparkline.append(scoreLine);
+  const sparkline = svgElement("svg", { viewBox: `0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`, width: "100%", role: "img", "aria-label": `Scores of the latest meals, from ${Math.min(...scores)} to ${Math.max(...scores)}` });
+  const rangeMiddle = (Math.min(...scores) + Math.max(...scores)) / 2;
+  const rangeHalf = Math.max(MINIMUM_SPARKLINE_SCORE_RANGE, Math.max(...scores) - Math.min(...scores)) / 2;
+  const lowestScore = rangeMiddle - rangeHalf;
+  const highestScore = rangeMiddle + rangeHalf;
+  const yOf = (score) => SPARKLINE_PADDING + ((highestScore - score) / (highestScore - lowestScore)) * (SPARKLINE_HEIGHT - 2 * SPARKLINE_PADDING);
+  const xOf = (index) => (scores.length > 1 ? (index / (scores.length - 1)) * SPARKLINE_WIDTH : SPARKLINE_WIDTH / 2);
+  for (const threshold of SPARKLINE_THRESHOLDS) {
+    if (threshold.score < lowestScore || threshold.score > highestScore) continue;
+    const thresholdColor = `var(${threshold.colorToken})`;
+    sparkline.append(
+      svgElement("line", { x1: 0, x2: SPARKLINE_WIDTH, y1: yOf(threshold.score), y2: yOf(threshold.score), stroke: thresholdColor, "stroke-opacity": "0.35", "stroke-dasharray": "2 4" }),
+      Object.assign(svgElement("text", { x: SPARKLINE_WIDTH - 2, y: yOf(threshold.score) - 2, "text-anchor": "end", "font-size": "9", fill: thresholdColor, "fill-opacity": "0.6" }), { textContent: `${threshold.label} ${threshold.score}` }),
+    );
   }
+  if (scores.length > 1) sparkline.append(svgElement("polyline", { points: scores.map((score, index) => `${xOf(index)},${yOf(score)}`).join(" "), fill: "none", stroke: "var(--color-focus-blue,#6a9cf0)", "stroke-width": "2" }));
+  else sparkline.append(svgElement("circle", { cx: xOf(0), cy: yOf(scores[0]), r: 3, fill: "var(--color-focus-blue,#6a9cf0)" }));
   return sparkline;
 }
 
@@ -108,7 +122,9 @@ export function renderPetStats(containerElement, petState, nowMilliseconds, onRe
     const meals = element("ul", "ducky-meals");
     for (const meal of petState.meals.slice(0, 10)) {
       const mealRow = element("li", "ducky-meal");
-      mealRow.append(element("span", "ducky-meal-score", `${meal.score}`), element("span", "", meal.cause ? `${MEAL_TEXTS[meal.mealKind]}: ${meal.cause}` : MEAL_TEXTS[meal.mealKind]));
+      // Meals eaten before XP was recorded on them get it worked out from their score.
+      const experienceGained = meal.experienceGained ?? experienceOfMeal(meal.mealKind, meal.score);
+      mealRow.append(element("span", "ducky-meal-score", `${meal.score}`), element("span", "ducky-meal-experience", `· +${experienceGained} XP`), element("span", "", meal.cause ? `${MEAL_TEXTS[meal.mealKind]}: ${meal.cause}` : MEAL_TEXTS[meal.mealKind]));
       meals.append(mealRow);
     }
     stats.append(element("h3", "", "Meals"), scoreSparkline(petState.meals), meals);

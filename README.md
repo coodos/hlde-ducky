@@ -21,6 +21,7 @@ health (the `codeHealthVerdict` event and the `window.overlay` slot).
   teetering stack of photocopies, Consultant its slide. Every stage-up plays an evolution: the duck glows, its old and
   new shapes swap faster and faster in a ring of light, then a flash. A dead duck leaves its outfit and everything around it behind. The egg hatches on the first run scored 0 or more.
 - **Meals:** each judged run is one meal, scored from -100 to 100.
+  - The stats pane lists each meal's score beside the XP it earned, and draws the latest scores scaled to their own range, with the clean (20) and slop (-20) lines marked.
   - **Clean meal (20 and up):** gives score ÷ 5 XP and score ÷ 10 health.
   - **Meh (-20 to 20):** a little less happy.
   - **Slop (below -20):** costs |score| ÷ 4 health. What it suffers from depends on the judge that disliked the run most:
